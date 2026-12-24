@@ -294,6 +294,7 @@
           </div>
         </div>
       </div>
+      <div id="predictionStatsBar" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
       <div id="fixturesList" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
     </section>
 
@@ -472,15 +473,23 @@
       return { short: clean, code, color: '#8b5cf6' };
     }
 
+    function handleLogoError(img, code, color, dim) {
+      const div = document.createElement('div');
+      div.className = `${dim} rounded-full flex items-center justify-center font-extrabold text-white shrink-0 border border-white/20 shadow-inner`;
+      div.style.background = `linear-gradient(135deg, ${color}66, ${color}28)`;
+      div.textContent = code;
+      img.replaceWith(div);
+    }
+
     function teamBadgeHTML(name, crestUrl, size = 'md') {
       const m = getMeta(name);
       const src = crestUrl || m.crest || '';
       const dim = size === 'lg' ? 'w-16 h-16 text-base' : size === 'sm' ? 'w-7 h-7 text-[10px]' : 'w-9 h-9 text-xs';
       const pad = size === 'lg' ? 'p-1.5' : 'p-0.5';
       if (src) {
-        return `<img src="${src}" alt="${m.short}" loading="lazy" class="${dim} ${pad} object-contain shrink-0 rounded-full bg-white/10 border border-white/10 shadow-sm" onerror="this.outerHTML='<div class=\'${dim} rounded-full flex items-center justify-center font-extrabold text-white shrink-0 border border-white/15\' style=\'background:${m.color}33; color:#fff;\'>${m.code}</div>'" />`;
+        return `<img src="${src}" alt="${m.code}" loading="lazy" class="${dim} ${pad} object-contain shrink-0 rounded-full bg-white/10 border border-white/10 shadow-sm" data-code="${m.code}" data-color="${m.color}" data-dim="${dim}" onerror="handleLogoError(this, this.dataset.code, this.dataset.color, this.dataset.dim)" />`;
       }
-      return `<div class="${dim} rounded-full flex items-center justify-center font-extrabold shrink-0 border border-white/20 shadow-inner" style="background: linear-gradient(135deg, ${m.color}55, ${m.color}22); color: #ffffff;">${m.code}</div>`;
+      return `<div class="${dim} rounded-full flex items-center justify-center font-extrabold shrink-0 border border-white/20 shadow-inner" style="background: linear-gradient(135deg, ${m.color}66, ${m.color}28); color: #ffffff;">${m.code}</div>`;
     }
 
     // =========================================================
@@ -770,8 +779,9 @@
                 <div class="text-[11px] text-slate-400">${an.home.position}. sıra · ${an.home.points}P</div>
               </div>
               <div class="flex flex-col items-center text-center w-[24%]">
-                <div class="text-xs font-bold text-slate-400 tracking-widest">VS</div>
-                <div class="text-[11px] text-plCyan font-semibold mt-1">${an.xGHome.toFixed(1)} - ${an.xGAway.toFixed(1)} xG</div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-plNeon">Tahmin</div>
+                <div class="text-2xl font-black pl-accent-text leading-tight mt-0.5">${an.topScores[0].score}</div>
+                <div class="text-[10px] text-plCyan font-semibold mt-0.5">${an.xGHome.toFixed(1)} - ${an.xGAway.toFixed(1)} xG</div>
                 <div class="text-[10px] text-slate-500 mt-1">${formatDateTR(spotlight.utcDate).split(' · ')[0]}</div>
               </div>
               <div class="flex flex-col items-center text-center w-[38%] gap-2">
@@ -834,7 +844,12 @@
     function matchCardHTML(m, compact = false) {
       const finished = m.status === 'FINISHED';
       const live = m.status === 'IN_PLAY' || m.status === 'PAUSED';
-      const badge = live
+      const an = analyzeMatch(m.homeTeam.name, m.awayTeam.name);
+      const predScore = an.topScores[0].score;
+      const predProb = (an.topScores[0].prob * 100).toFixed(0);
+      const [predH, predA] = predScore.split('-').map(Number);
+
+      let badge = live
         ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse">CANLI</span>`
         : finished
         ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-slate-300">MS</span>`
@@ -842,7 +857,45 @@
 
       const scoreText = (finished || live) && m.score?.fullTime?.home !== null
         ? `<div class="text-lg font-extrabold text-white tracking-wider">${m.score.fullTime.home} - ${m.score.fullTime.away}</div>`
-        : `<div class="text-xs font-bold text-slate-400">VS</div>`;
+        : `<div class="flex flex-col items-center">
+             <span class="text-[9px] uppercase tracking-wider text-plNeon font-bold">Tahmin</span>
+             <span class="text-base font-black pl-accent-text leading-none mt-0.5">${predScore}</span>
+           </div>`;
+
+      let predStrip = '';
+      if (finished && m.score?.fullTime?.home !== null) {
+        const realH = m.score.fullTime.home;
+        const realA = m.score.fullTime.away;
+        const exact = realH === predH && realA === predA;
+        const realSign = Math.sign(realH - realA);
+        const favSign = an.pHome >= an.pAway && an.pHome >= an.pDraw ? 1 : an.pAway >= an.pHome && an.pAway >= an.pDraw ? -1 : 0;
+        const rightSide = realSign === favSign;
+        const statusCls = exact
+          ? 'bg-emerald-500/15 text-plNeon border-emerald-500/30'
+          : rightSide
+          ? 'bg-cyan-500/15 text-plCyan border-cyan-500/30'
+          : 'bg-white/5 text-slate-400 border-white/10';
+        const statusLabel = exact ? 'Tam Skor ✓' : rightSide ? 'Doğru Taraf ✓' : 'Sürpriz';
+        predStrip = `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-surface/80 border border-white/5 text-[11px]">
+            <span class="text-slate-400">Model tahmini: <strong class="text-white">${predScore}</strong> <span class="text-slate-500">(xG ${an.xGHome.toFixed(1)}-${an.xGAway.toFixed(1)})</span></span>
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${statusCls}">${statusLabel}</span>
+          </div>`;
+      } else {
+        const favLabel = an.pHome >= an.pAway && an.pHome >= an.pDraw
+          ? `${getMeta(m.homeTeam.name).code} %${an.pHome.toFixed(0)}`
+          : an.pAway >= an.pHome && an.pAway >= an.pDraw
+          ? `${getMeta(m.awayTeam.name).code} %${an.pAway.toFixed(0)}`
+          : `X %${an.pDraw.toFixed(0)}`;
+        const ouLabel = an.pOver25 >= 50 ? `2.5 Üst %${an.pOver25.toFixed(0)}` : `2.5 Alt %${(100 - an.pOver25).toFixed(0)}`;
+        predStrip = `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-surface/80 border border-white/5 text-[10px] font-semibold">
+            <span class="text-slate-400">xG: <strong class="text-slate-200">${an.xGHome.toFixed(1)}–${an.xGAway.toFixed(1)}</strong></span>
+            <span class="text-plNeon">${favLabel}</span>
+            <span class="text-plCyan">${ouLabel}</span>
+            <span class="text-fuchsia-300">Skor %${predProb}</span>
+          </div>`;
+      }
 
       return `
         <div onclick="openMatchAnalysis(${m.id})" class="cursor-pointer rounded-2xl bg-surface/90 hover:bg-cardHover border border-white/8 hover:border-plCyan/40 p-4 transition flex flex-col gap-3">
@@ -861,7 +914,8 @@
               ${teamBadgeHTML(m.awayTeam.name, m.awayTeam.crest, 'sm')}
             </div>
           </div>
-          ${!compact ? `<div class="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-white/5">
+          ${predStrip}
+          ${!compact ? `<div class="flex items-center justify-between text-[11px] text-slate-400 pt-1.5 border-t border-white/5">
             <span class="truncate">${m.venue || 'Premier League'}</span>
             <span class="text-plNeon font-semibold flex items-center gap-1 shrink-0">Analiz Et <i data-lucide="chevron-right" class="w-3 h-3"></i></span>
           </div>` : ''}
@@ -1145,6 +1199,42 @@
         }
         return true;
       });
+
+      // Calculate model accuracy on finished matches
+      const finishedMatches = state.matches.filter(m => m.status === 'FINISHED' && m.score?.fullTime?.home !== null);
+      let exactHits = 0, sideHits = 0, ouHits = 0;
+      finishedMatches.forEach(m => {
+        const an = analyzeMatch(m.homeTeam.name, m.awayTeam.name);
+        const [pH, pA] = an.topScores[0].score.split('-').map(Number);
+        const rH = m.score.fullTime.home, rA = m.score.fullTime.away;
+        if (pH === rH && pA === rA) exactHits++;
+        const realSign = Math.sign(rH - rA);
+        const favSign = an.pHome >= an.pAway && an.pHome >= an.pDraw ? 1 : an.pAway >= an.pHome && an.pAway >= an.pDraw ? -1 : 0;
+        if (realSign === favSign) sideHits++;
+        const realOver = (rH + rA) > 2;
+        if ((an.pOver25 >= 50) === realOver) ouHits++;
+      });
+      const finCount = finishedMatches.length;
+      const statsBar = document.getElementById('predictionStatsBar');
+      if (statsBar) {
+        statsBar.innerHTML = finCount > 0 ? `
+          <div class="glass rounded-2xl p-3.5 text-center">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Oynanan Maç</div>
+            <div class="text-xl font-extrabold text-white mt-0.5">${finCount}</div>
+          </div>
+          <div class="glass rounded-2xl p-3.5 text-center">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Doğru Taraf (1/X/2)</div>
+            <div class="text-xl font-extrabold text-plNeon mt-0.5">%${((sideHits / finCount) * 100).toFixed(0)}</div>
+          </div>
+          <div class="glass rounded-2xl p-3.5 text-center">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">2.5 Alt/Üst İsabeti</div>
+            <div class="text-xl font-extrabold text-plCyan mt-0.5">%${((ouHits / finCount) * 100).toFixed(0)}</div>
+          </div>
+          <div class="glass rounded-2xl p-3.5 text-center">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Tam Skor İsabeti</div>
+            <div class="text-xl font-extrabold text-fuchsia-300 mt-0.5">${exactHits}</div>
+          </div>` : '';
+      }
 
       document.getElementById('fixturesList').innerHTML = list.length
         ? list.map(m => matchCardHTML(m, false)).join('')
